@@ -1,27 +1,61 @@
+
 name: Keep Streamlit App Awake
 
 on:
   schedule:
-    # Runs every 4 hours, at 17 minutes past the hour
     - cron: "17 */4 * * *"
-
-  # Allows you to test it manually
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   keep-awake:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Create empty keep-awake commit
+      - name: Install browser
         run: |
-          git config user.name "HAVI Keep-Alive Bot"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit --allow-empty -m "Keep Streamlit app awake"
-          git push
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Visit HAVI Dashboard
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+
+              page.goto(
+                  "https://havi-dashboard.streamlit.app/",
+                  wait_until="domcontentloaded",
+                  timeout=90000
+              )
+
+              wake = page.get_by_role(
+                  "button",
+                  name="Yes, get this app back up"
+              )
+
+              if wake.is_visible():
+                  wake.click()
+
+              page.locator(
+                  '[data-testid="stAppViewContainer"]'
+              ).wait_for(
+                  state="visible",
+                  timeout=120000
+              )
+
+              page.wait_for_timeout(15000)
+              print("Streamlit application container loaded.")
+              browser.close()
+          PY
